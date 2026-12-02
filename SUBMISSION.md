@@ -228,29 +228,43 @@ Suggested 3-minute outline (record with your own voice; no AI):
 
 ## Feedback Questions
 
-> **Draft based on this build session. Rewrite/confirm in your own words before submitting.**
-
 ### 1. Where did setup or the fight slow you down or break?
 
-The biggest setup break was Ollama binding. After restarting Ollama manually it listened on `127.0.0.1:11434`, so the Otari container could not reach it even though `OLLAMA_URL_FROM_DOCKER=http://host.docker.internal:11434` was correct. The fight failed with `Otari could not reach Ollama through the 'ollama' provider: Failed to connect to Ollama`. Reproduce: start `ollama serve` with the default host, then run `make fight`. Fix: `OLLAMA_HOST=0.0.0.0:11434 ollama serve`. A preflight warning that Ollama is listening on loopback only would save a lot of time.
+The biggest setup break was Ollama binding. Otari runs in Docker and reaches Ollama through `host.docker.internal:11434`. After I restarted Ollama manually, it listened only on `127.0.0.1:11434`, so every request from the Otari container was refused. `make fight` failed with:
 
-Every `make fight` reruns the stock team too. `ROWS=20` helps, but the scored config is `ROWS=50`; a `--team-only` flag would make prompt iteration much faster.
+`Otari could not reach Ollama through the 'ollama' provider: Failed to connect to Ollama.`
 
-The answer-key checker flagged a prompt example (`USD 124.20`) that coincidentally matched a golden amount. We removed all concrete in-range amounts from prompts. A clearer warning (“this example matches a golden cell; use an out-of-range example”) would help.
+Reproduction: start Ollama with the default host (`ollama serve`), then run `make fight`. Fix: start it with `OLLAMA_HOST=0.0.0.0:11434 ollama serve`. A preflight check that detects "Ollama is listening on loopback only; the Docker container cannot reach it" would save a lot of time.
 
-Ollama’s default 4096-token context silently truncated large-batch experiments. A note about context/`num_ctx` in the docs would help.
+The second slowdown was iteration cost. Every `make fight` reruns the stock team (12 requests, ~85 s) and then my team (~158 s), so one experiment is roughly four minutes. `ROWS=20` helps, but the scored configuration is `ROWS=50`. I worked around it with a team-only local harness, but a `--team-only` (or `SKIP_STOCK=1`) flag in the kit would make prompt iteration much faster.
+
+The answer-key checker also produced a false positive. It flagged `cat_office.md` because the example `USD 124.20` coincidentally matched a golden amount. The message was:
+
+`warning: team prompt looks like it carries the answer key: cat_office.md: 1 line(s) match a golden row of this dataset`
+
+I replaced all concrete in-range amounts with out-of-range examples (`99999.99`). The checker worked, but it would be more useful if it named the matching value and suggested using an out-of-range example.
+
+Finally, Ollama's default context is 4096 tokens. A 55-row batch was silently truncated: the model returned only 25 rows and later requests timed out. I had to keep batches small and prompts short. A note in the docs about context/`num_ctx` would help anyone trying larger batches.
+
+Minor: `fight-card.md` is gitignored, while the submission requires pasting it into `SUBMISSION.md`. The template says so, but it is easy to miss; a one-line reminder in the template would help.
 
 ### 2. What did you look for in Otari (dashboard, logs, config) and not find?
 
-Row-level failure attribution. The card’s stage table shows requests, unparsed rows, and seconds, but not which row or cell a stage changed. I ended up diffing `data/messy.csv`, `data/team.clean.csv`, and the golden file locally to see which stage broke what. A per-stage row/cell diff view would be the single biggest debugging improvement.
+Row-level failure attribution. The card's stage table shows requests, rows, seconds, unparsed counts, and refused drops, but not which row or cell a stage changed. When a stage broke a clean cell, I had to diff `runs/<run>/data/messy.csv`, `runs/<run>/data/team.clean.csv`, and `runs/<run>/data/golden.csv` myself to find it. A per-stage view of changed/fixed/broken cells (by id) would be the single biggest debugging improvement.
 
-A cell-level comparison between two runs. `fight.py compare` gives a summary; a diff of which ids/cells changed between runs would make experiments much faster.
+A cell-level diff between two runs. `fight.py compare` gives a summary; I wanted an id/cell diff: which cells changed, which improved, and which regressed between two runs. I wrote local scripts for this.
 
-A per-stage prompt/team hash view. The card has overall prompt bytes and the team sha, but not “this request used this prompt file” per stage.
+Raw model replies per request. `fight-log.jsonl` records stage, model, provider, rows in/out, seconds, tokens, and unparsed counts, but not the JSON the model actually returned. When a batch produced a `"drop"` value or a garbled row, I had to reproduce the same prompt directly against Ollama to see the reply. A `--debug` flag or a bounded "last reply" field per request would make this much easier.
+
+A per-stage prompt/hash view. The card has overall prompt bytes and the team sha, but not "this request used `prompts/dates.md`, batch 1." The stage table and `team.yml` make it inferable, but a per-stage mapping would help when comparing experiments.
+
+The same row-level view would also show which ids were unparsed; the card only shows the count.
 
 ### 3. Would you put Otari in front of your own local models after this? Why or why not?
 
-Yes. The single-gateway setup, per-key usage, and the card’s locality/integrity checks are what I want when routing across local models. The only friction was the Ollama/Docker binding, which is a one-time fix. I would use it for local routing and for keeping a verifiable record of which model served each request.
+Yes, with a caveat. The parts I would reuse are the single OpenAI-compatible gateway, per-key usage, local-only routing, and the card's locality/integrity checks. It made "100% local" verifiable rather than a claim, and the usage table showed exactly which provider served every request. The only setup friction was the Ollama/Docker binding, which is a one-time fix.
+
+The caveat is observability. The card is excellent for scoring, but for debugging a data pipeline I need row/cell-level attribution and raw request logs. I would use Otari for local model routing and for keeping a verifiable usage record, and I would recommend it to someone who wants a gateway plus a local audit trail. For a larger batch job, I would first add the debugging views above and set context explicitly.
 
 ## Final Result
 
