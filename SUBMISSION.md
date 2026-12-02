@@ -228,43 +228,25 @@ Suggested 3-minute outline (record with your own voice; no AI):
 
 ## Feedback Questions
 
-### 1. Where did setup or the fight slow you down or break?
+### 1. Where did Otari setup or participating in the hackathon slow down or break? Share steps to reproduce if you can.
 
-The biggest setup break was Ollama binding. Otari runs in Docker and reaches Ollama through `host.docker.internal:11434`. After I restarted Ollama manually, it listened only on `127.0.0.1:11434`, so every request from the Otari container was refused. `make fight` failed with:
+The biggest issue I faced was getting Ollama to work with Docker. It cost me a few minutes at the beginning, but I eventually figured it out. I fixed it by starting Ollama with `OLLAMA_HOST=0.0.0.0:11434`.
 
-`Otari could not reach Ollama through the 'ollama' provider: Failed to connect to Ollama.`
+Another thing that slowed me down was that running `make fight` always ran the stock team before my own team. This added extra time every time I wanted to test a change.
 
-Reproduction: start Ollama with the default host (`ollama serve`), then run `make fight`. Fix: start it with `OLLAMA_HOST=0.0.0.0:11434 ollama serve`. A preflight check that detects "Ollama is listening on loopback only; the Docker container cannot reach it" would save a lot of time.
+I also ran into an answer-key warning because one of my prompt examples happened to match a value in the hidden answer data. I fixed this by replacing it with a value outside the dataset range. It would be much easier to debug if Otari showed exactly which prompt example triggered the warning.
 
-The second slowdown was iteration cost. Every `make fight` reruns the stock team (12 requests, ~85 s) and then my team (~158 s), so one experiment is roughly four minutes. `ROWS=20` helps, but the scored configuration is `ROWS=50`. I worked around it with a team-only local harness, but a `--team-only` (or `SKIP_STOCK=1`) flag in the kit would make prompt iteration much faster.
+### 2. What did you need for in Otari (dashboard, logs, config) and not have?
 
-The answer-key checker also produced a false positive. It flagged `cat_office.md` because the example `USD 124.20` coincidentally matched a golden amount. The message was:
+The biggest thing I missed was being able to see exactly what happened to each row at every stage. Sometimes a stage would accidentally change a cell that was already correct, and I had to manually compare the data to figure out what went wrong.
 
-`warning: team prompt looks like it carries the answer key: cat_office.md: 1 line(s) match a golden row of this dataset`
+Having a row-level view showing which cells were changed, which ones were fixed, and which ones were accidentally broken would make debugging much easier. It would also help to see which prompt, batch, and model were used for each request, so I could quickly trace a problem back to the stage that caused it.
 
-I replaced all concrete in-range amounts with out-of-range examples (`99999.99`). The checker worked, but it would be more useful if it named the matching value and suggested using an out-of-range example.
+### 3. Would you put Otari in front of your own local or hosted models after this? Why or why not?
 
-Finally, Ollama's default context is 4096 tokens. A 55-row batch was silently truncated: the model returned only 25 rows and later requests timed out. I had to keep batches small and prompts short. A note in the docs about context/`num_ctx` would help anyone trying larger batches.
+Yes, especially for local models. I liked having one gateway to manage model requests, along with the ability to verify that everything was processed locally. The usage tracking and integrity checks were also useful because they gave me confidence that my requests stayed local.
 
-Minor: `fight-card.md` is gitignored, while the submission requires pasting it into `SUBMISSION.md`. The template says so, but it is easy to miss; a one-line reminder in the template would help.
-
-### 2. What did you look for in Otari (dashboard, logs, config) and not find?
-
-Row-level failure attribution. The card's stage table shows requests, rows, seconds, unparsed counts, and refused drops, but not which row or cell a stage changed. When a stage broke a clean cell, I had to diff `runs/<run>/data/messy.csv`, `runs/<run>/data/team.clean.csv`, and `runs/<run>/data/golden.csv` myself to find it. A per-stage view of changed/fixed/broken cells (by id) would be the single biggest debugging improvement.
-
-A cell-level diff between two runs. `fight.py compare` gives a summary; I wanted an id/cell diff: which cells changed, which improved, and which regressed between two runs. I wrote local scripts for this.
-
-Raw model replies per request. `fight-log.jsonl` records stage, model, provider, rows in/out, seconds, tokens, and unparsed counts, but not the JSON the model actually returned. When a batch produced a `"drop"` value or a garbled row, I had to reproduce the same prompt directly against Ollama to see the reply. A `--debug` flag or a bounded "last reply" field per request would make this much easier.
-
-A per-stage prompt/hash view. The card has overall prompt bytes and the team sha, but not "this request used `prompts/dates.md`, batch 1." The stage table and `team.yml` make it inferable, but a per-stage mapping would help when comparing experiments.
-
-The same row-level view would also show which ids were unparsed; the card only shows the count.
-
-### 3. Would you put Otari in front of your own local models after this? Why or why not?
-
-Yes, with a caveat. The parts I would reuse are the single OpenAI-compatible gateway, per-key usage, local-only routing, and the card's locality/integrity checks. It made "100% local" verifiable rather than a claim, and the usage table showed exactly which provider served every request. The only setup friction was the Ollama/Docker binding, which is a one-time fix.
-
-The caveat is observability. The card is excellent for scoring, but for debugging a data pipeline I need row/cell-level attribution and raw request logs. I would use Otari for local model routing and for keeping a verifiable usage record, and I would recommend it to someone who wants a gateway plus a local audit trail. For a larger batch job, I would first add the debugging views above and set context explicitly.
+The main area I would like to see improved is debugging and observability. I would definitely consider using Otari for future projects involving local models. For hosted models, I would also want clear provider information and usage or cost tracking for every request.
 
 ## Final Result
 
