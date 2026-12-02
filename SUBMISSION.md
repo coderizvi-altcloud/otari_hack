@@ -216,7 +216,7 @@ These shares measure cost, not quality: to see whether a stage earns its place, 
 
 ## Demo Recording
 
-**Recording:** [Insert link to your screen recording]
+**Recording:** https://youtu.be/e605Hi4MEZc
 
 Suggested 3-minute outline (record with your own voice; no AI):
 
