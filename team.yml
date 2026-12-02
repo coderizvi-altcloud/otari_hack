@@ -1,35 +1,127 @@
-# Your team. This is the file you edit.
-#
-# Rows flow through the stages in order. Four stage types:
-#   map     one model, rows in batches of `batch`, with `prompt` as its instructions.
-#           A model may add keys (like a tag) or mark a row "drop": true.
-#   route   split rows by the value of a column (`by`) and send each group to the stage
-#           named in `to`. "*" catches the rest; without "*", unmatched rows pass through
-#           untouched (cheap: rows tagged ok skip every model). Targets run only on their group.
-#   vote    several `models` answer for one `column`; the majority wins, ties go to the first.
-#   verify  one model re-checks rows against the clean sample; `retry` re-sends rows it flags.
-#
-# Any Ollama model name works (it is pulled if missing). A model written as
-# otari-ai:<vendor>/<model> (for example otari-ai:openai/gpt-oss-120b) goes to otari.ai through the same gateway, costs money, and
-# the fight card marks those rows as not processed locally.
-#
-# Prompts are markdown files; {sample} inside one is replaced by 20 clean reference rows.
-# The referee reads the last JSON array in each reply. Ids are never the model's to change.
-
-name: small-batches
-# The stock team with one change: batches of 5 instead of 10. On the reference machine that
-# alone took the cleaner from 21 lost rows to 0. Start here, then try a second model, a route,
-# a vote on the category column, or your own prompts. See teams/triage-and-route.yml for an
-# architecture that lost, and why.
+name: exp3-category-constant
 stages:
-  - name: clean
+  - name: dedupe
     type: map
     model: qwen2.5:3b
     batch: 5
-    prompt: prompts/clean.md
-
-  - name: check
-    type: verify
-    model: qwen2.5:3b
-    batch: 5
-    prompt: prompts/check.md
+    prompt: prompts/dedupe.md
+  - name: dates
+    type: vote
+    models: [qwen2.5:3b]
+    column: date
+    batch: 1
+    prompt: prompts/dates.md
+  - name: amounts
+    type: vote
+    models: [qwen2.5:3b]
+    column: amount
+    batch: 6
+    prompt: prompts/amounts.md
+  - name: vendor_title
+    type: vote
+    models: [qwen2.5:3b]
+    column: vendor
+    batch: 6
+    prompt: prompts/vendor_title.md
+  - name: vendor_typo
+    type: vote
+    models: [qwen2.5:3b]
+    column: vendor
+    batch: 6
+    prompt: prompts/vendor_typo.md
+  - name: categories
+    type: route
+    by: vendor
+    to:
+      Whole Harvest Market: cat_groceries
+      Corner Grocer: cat_groceries
+      Fresh Fields: cat_groceries
+      Daily Pantry: cat_groceries
+      Blue Fork Bistro: cat_dining
+      Taco Lane: cat_dining
+      Noodle House: cat_dining
+      Sunrise Diner: cat_dining
+      Metro Transit: cat_transport
+      City Cab Co: cat_transport
+      Rapid Rail: cat_transport
+      Blue Line Scooters: cat_transport
+      Northside Power: cat_utilities
+      Clearwater Utility: cat_utilities
+      Fiber Net: cat_utilities
+      Metro Gas: cat_utilities
+      Maple Court Apartments: cat_rent
+      Riverside Lofts: cat_rent
+      Oak Street Property: cat_rent
+      Starlight Cinema: cat_entertainment
+      Vinyl Vault: cat_entertainment
+      Game Den: cat_entertainment
+      Riverside Theater: cat_entertainment
+      Greenleaf Pharmacy: cat_health
+      Summit Dental: cat_health
+      Wellness Clinic: cat_health
+      Clear Vision Optics: cat_health
+      Paper Trail Supply: cat_office
+      Desk Depot: cat_office
+      Print Hub: cat_office
+      Cable Depot: cat_office
+      "*": cat_other
+  - name: cat_groceries
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_groceries.md
+  - name: cat_dining
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_dining.md
+  - name: cat_transport
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_transport.md
+  - name: cat_utilities
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_utilities.md
+  - name: cat_rent
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_rent.md
+  - name: cat_entertainment
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_entertainment.md
+  - name: cat_health
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_health.md
+  - name: cat_office
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_office.md
+  - name: cat_other
+    type: vote
+    models: [qwen2.5:3b]
+    column: category
+    batch: 1
+    prompt: prompts/cat_other.md
+  - name: notes
+    type: vote
+    models: [qwen2.5:3b]
+    column: note
+    batch: 1
+    prompt: prompts/notes.md
